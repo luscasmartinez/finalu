@@ -1,0 +1,85 @@
+import { readFile } from 'node:fs/promises';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { initializeTestEnvironment, assertFails, assertSucceeds, type RulesTestEnvironment } from '@firebase/rules-unit-testing';
+import { deleteDoc, doc, getDoc, serverTimestamp, setDoc, updateDoc, writeBatch } from 'firebase/firestore';
+import { createProfile } from '../src/services/profiles';
+
+let env: RulesTestEnvironment;
+const userDb = (uid: string) => env.authenticatedContext(uid, { email: `${uid}@example.test` }).firestore();
+const profile = (uid: string, role: string) => ({ nome: uid, email: `${uid}@example.test`, role, createdAt: serverTimestamp() });
+const marker = (uid: string) => ({ uid, createdAt: serverTimestamp() });
+const signup = (uid: string) => createProfile({ uid, email: `${uid}@example.test` }, uid, userDb(uid));
+
+beforeAll(async () => {
+  const rules = await readFile(new URL('../firestore.rules', import.meta.url), 'utf8');
+  env = await initializeTestEnvironment({ projectId: 'demo-fincontrol', firestore: { rules } });
+});
+beforeEach(async () => { await env.clearFirestore(); });
+afterAll(async () => { await env.cleanup(); });
+
+describe('primeiro administrador', () => {
+  it('cria apenas o primeiro perfil como admin e impede promoções', async () => {
+    await assertSucceeds(signup('alice'));
+    await assertSucceeds(signup('bob'));
+    expect((await getDoc(doc(userDb('alice'), 'users', 'alice'))).data()?.role).toBe('admin');
+    expect((await getDoc(doc(userDb('bob'), 'users', 'bob'))).data()?.role).toBe('user');
+    await assertFails(updateDoc(doc(userDb('bob'), 'users', 'bob'), { role: 'admin' }));
+    await assertFails(setDoc(doc(userDb('bob'), 'system', 'bootstrap'), marker('bob')));
+    await assertFails(setDoc(doc(userDb('eve'), 'users', 'eve'), profile('eve', 'admin')));
+  });
+
+  describe('privacidade e validação do planejamento', () => {
+    beforeEach(async () => {
+      await env.withSecurityRulesDisabled(async (context) => {
+        const database = context.firestore();
+        await Promise.all(['alice', 'bob', 'admin'].map((uid) => setDoc(doc(database, 'users', uid), {
+          ...profile(uid, uid === 'admin' ? 'admin' : 'user'),
+        })));
+      });
+    });
+    it('permite acesso apenas ao titular ou administrador', async () => {
+      const alice = userDb('alice');
+      const salary = doc(alice, 'users', 'alice', 'salarios', '2025-01');
+      const settings = doc(alice, 'users', 'alice', 'settings', 'financeiro');
+      await assertSucceeds(setDoc(salary, { valorCentavos: 100000, createdAt: serverTimestamp(), updatedAt: serverTimestamp() }));
+      await assertSucceeds(setDoc(settings, { limiteDespesas: 80, limiteCategoria: 30, updatedAt: serverTimestamp() }));
+      await assertSucceeds(updateDoc(salary, { valorCentavos: 110000, updatedAt: serverTimestamp() }));
+      await assertFails(getDoc(doc(userDb('bob'), 'users', 'alice', 'salarios', '2025-01')));
+      await assertFails(getDoc(doc(userDb('bob'), 'users', 'alice', 'settings', 'financeiro')));
+      await assertFails(updateDoc(doc(userDb('bob'), 'users', 'alice', 'salarios', '2025-01'), { valorCentavos: 1, updatedAt: serverTimestamp() }));
+      await assertFails(deleteDoc(doc(userDb('bob'), 'users', 'alice', 'salarios', '2025-01')));
+      await assertFails(getDoc(doc(env.unauthenticatedContext().firestore(), 'users', 'alice', 'salarios', '2025-01')));
+      await assertSucceeds(getDoc(doc(userDb('admin'), 'users', 'alice', 'salarios', '2025-01')));
+      await assertSucceeds(updateDoc(doc(userDb('admin'), 'users', 'alice', 'salarios', '2025-01'), { valorCentavos: 120000, updatedAt: serverTimestamp() }));
+      await assertSucceeds(deleteDoc(salary));
+    });
+    it('rejeita salário ou limites inválidos e escritas em usuário desativado', async () => {
+      const alice = userDb('alice');
+      const newSalary = (month: string, value: number) => setDoc(doc(alice, 'users', 'alice', 'salarios', month), { valorCentavos: value, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
+      await assertFails(newSalary('2025-13', 100000));
+      await assertFails(newSalary('2025-01', 0));
+      await assertFails(newSalary('2025-02', 100.5));
+      await assertFails(setDoc(doc(alice, 'users', 'alice', 'settings', 'financeiro'), { limiteDespesas: 101, limiteCategoria: 30, updatedAt: serverTimestamp() }));
+      await env.withSecurityRulesDisabled(async (context) => {
+        await updateDoc(doc(context.firestore(), 'users', 'alice'), { disabled: true });
+      });
+      await assertFails(setDoc(doc(userDb('admin'), 'users', 'alice', 'salarios', '2025-03'), { valorCentavos: 100, createdAt: serverTimestamp(), updatedAt: serverTimestamp() }));
+    });
+  });
+  it('impede criar um marcador isolado ou em nome de outro usuário', async () => {
+    const database = userDb('mallory');
+    await assertFails(setDoc(doc(database, 'system', 'bootstrap'), marker('mallory')));
+    const batch = writeBatch(database);
+    batch.set(doc(database, 'system', 'bootstrap'), marker('someone-else'));
+    batch.set(doc(database, 'users', 'mallory'), profile('mallory', 'admin'));
+    await assertFails(batch.commit());
+  });
+  it('resolve cadastros simultâneos e permite repetir a conclusão do perfil', async () => {
+    await Promise.all([assertSucceeds(signup('first')), assertSucceeds(signup('second'))]);
+    const roles = await Promise.all(['first', 'second'].map(async (uid) => (await getDoc(doc(userDb(uid), 'users', uid))).data()?.role));
+    expect(roles.sort()).toEqual(['admin', 'user']);
+    const firstRole = (await getDoc(doc(userDb('first'), 'users', 'first'))).data()?.role;
+    await assertSucceeds(signup('first'));
+    expect((await getDoc(doc(userDb('first'), 'users', 'first'))).data()?.role).toBe(firstRole);
+  });
+});

@@ -1,0 +1,40 @@
+import type { Expense } from '../types';
+
+export interface Occurrence { expense: Expense; date: Date; amount: number }
+export interface Filters { start: string; end: string; category: string; store: string }
+export const monthKey = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
+
+// Each purchase stays editable as one document; cents are distributed across its installments.
+export function occurrences(expenses: Expense[]): Occurrence[] {
+  return expenses.flatMap((expense) => {
+    const date = expense.data.toDate();
+    const cents = Math.round(expense.valorTotal * 100);
+    const base = Math.floor(cents / expense.parcelas);
+    const remainder = cents % expense.parcelas;
+    return Array.from({ length: expense.parcelas }, (_, index) => {
+      const first = new Date(date.getFullYear(), date.getMonth() + index, 1, 12);
+      const day = Math.min(date.getDate(), new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate());
+      return { expense, date: new Date(first.getFullYear(), first.getMonth(), day, 12), amount: (base + (index < remainder ? 1 : 0)) / 100 };
+    });
+  });
+}
+export function filterOccurrences(items: Occurrence[], filters: Filters): Occurrence[] {
+  return items.filter(({ expense, date }) => {
+    const day = `${monthKey(date)}-${String(date.getDate()).padStart(2, '0')}`;
+    return (!filters.start || day >= filters.start) && (!filters.end || day <= filters.end) &&
+      (!filters.category || expense.categoria === filters.category) &&
+      (!filters.store || (expense.nomeLoja || '').toLocaleLowerCase('pt-BR').includes(filters.store.toLocaleLowerCase('pt-BR')));
+  });
+}
+export function monthTotals(items: Occurrence[], now: Date, count: number) {
+  return Array.from({ length: count }, (_, i) => {
+    const date = new Date(now.getFullYear(), now.getMonth() - count + i + 1, 1);
+    const key = monthKey(date);
+    return { key, label: date.toLocaleDateString('pt-BR', { month: 'short' }).replace('.', ''), total: items.filter((x) => monthKey(x.date) === key).reduce((sum, x) => sum + x.amount, 0) };
+  });
+}
+export function categoryTotals(items: Occurrence[]) {
+  const totals = new Map<string, number>();
+  items.forEach((x) => totals.set(x.expense.categoria, (totals.get(x.expense.categoria) || 0) + x.amount));
+  return [...totals].map(([name, value]) => ({ name, value })).sort((a, b) => b.value - a.value);
+}

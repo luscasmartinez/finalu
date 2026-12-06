@@ -1,0 +1,106 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function active() {
+      return signedIn() && !exists(/databases/$(database)/documents/deletedUsers/$(request.auth.uid)) &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        (!('disabled' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data) ||
+         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.disabled != true);
+    }
+    function admin() {
+      return active() && (get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin' ||
+        ('admin' in request.auth.token && request.auth.token.admin == true &&
+         (!('adminClaimRevoked' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data) ||
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.adminClaimRevoked != true)));
+    }
+    function targetActive(uid) {
+      return !exists(/databases/$(database)/documents/deletedUsers/$(uid)) &&
+        exists(/databases/$(database)/documents/users/$(uid)) &&
+        (!('disabled' in get(/databases/$(database)/documents/users/$(uid)).data) ||
+         get(/databases/$(database)/documents/users/$(uid)).data.disabled != true);
+    }
+    function validExpense(d) {
+      return d.keys().hasOnly(['userId', 'data', 'nomeLoja', 'valorTotal', 'parcelas', 'valorParcela',
+        'categoria', 'descricao', 'createdAt', 'updatedAt']) &&
+        d.keys().hasAll(['userId', 'data', 'valorTotal', 'parcelas', 'valorParcela', 'categoria', 'createdAt', 'updatedAt']) &&
+        d.userId is string && d.data is timestamp && d.data <= request.time &&
+        d.valorTotal is number && d.valorTotal > 0 && d.parcelas is int && d.parcelas >= 1 && d.parcelas <= 120 &&
+        d.valorParcela is number && d.valorParcela == d.valorTotal / d.parcelas &&
+        d.valorTotal >= d.parcelas * 0.01 &&
+        d.categoria in ['Alimentação', 'Transporte', 'Lazer', 'Saúde', 'Moradia', 'Educação', 'Outros'] &&
+        (!('nomeLoja' in d) || (d.nomeLoja is string && d.nomeLoja.size() <= 150)) &&
+        (!('descricao' in d) || (d.descricao is string && d.descricao.size() <= 1000)) &&
+        d.createdAt is timestamp && d.updatedAt is timestamp;
+    }
+    match /users/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || admin());
+      allow create: if signedIn() && request.auth.uid == uid &&
+        !exists(/databases/$(database)/documents/deletedUsers/$(uid)) &&
+        request.resource.data.keys().hasOnly(['nome', 'email', 'role', 'createdAt']) &&
+        request.resource.data.keys().hasAll(['nome', 'email', 'role', 'createdAt']) &&
+        request.resource.data.nome is string && request.resource.data.nome.size() > 0 &&
+        request.resource.data.nome.size() <= 100 &&
+        request.resource.data.email == request.auth.token.email &&
+        (request.resource.data.role == 'user' ||
+          (request.resource.data.role == 'admin' &&
+           !exists(/databases/$(database)/documents/system/bootstrap) &&
+           getAfter(/databases/$(database)/documents/system/bootstrap).data.uid == uid)) &&
+        request.resource.data.createdAt == request.time;
+      allow update: if active() && request.auth.uid == uid &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nome']) &&
+        request.resource.data.nome is string && request.resource.data.nome.size() > 0 &&
+        request.resource.data.nome.size() <= 100;
+      allow delete: if false;
+      match /salarios/{month} {
+        allow read: if active() && (request.auth.uid == uid || admin());
+        allow create, update: if active() && (request.auth.uid == uid || admin()) && targetActive(uid) &&
+          month.matches('^[1-9][0-9]{3}-(0[1-9]|1[0-2])$') &&
+          request.resource.data.keys().hasOnly(['valorCentavos', 'createdAt', 'updatedAt']) &&
+          request.resource.data.keys().hasAll(['valorCentavos', 'createdAt', 'updatedAt']) &&
+          request.resource.data.valorCentavos is int && request.resource.data.valorCentavos > 0 &&
+          request.resource.data.valorCentavos <= 100000000000 &&
+          request.resource.data.updatedAt == request.time &&
+          ((resource == null && request.resource.data.createdAt == request.time) ||
+           (resource != null && request.resource.data.createdAt == resource.data.createdAt));
+        allow delete: if active() && (request.auth.uid == uid || admin()) && targetActive(uid);
+      }
+      match /settings/financeiro {
+        allow read: if active() && (request.auth.uid == uid || admin());
+        allow create, update: if active() && (request.auth.uid == uid || admin()) && targetActive(uid) &&
+          request.resource.data.keys().hasOnly(['limiteDespesas', 'limiteCategoria', 'updatedAt']) &&
+          request.resource.data.keys().hasAll(['limiteDespesas', 'limiteCategoria', 'updatedAt']) &&
+          request.resource.data.limiteDespesas is number && request.resource.data.limiteDespesas > 0 && request.resource.data.limiteDespesas <= 100 &&
+          request.resource.data.limiteCategoria is number && request.resource.data.limiteCategoria > 0 && request.resource.data.limiteCategoria <= 100 &&
+          request.resource.data.updatedAt == request.time;
+        allow delete: if active() && (request.auth.uid == uid || admin()) && targetActive(uid);
+      }
+    }
+    match /gastos/{id} {
+      allow read: if active() && (resource.data.userId == request.auth.uid || admin());
+      allow create: if active() && (request.resource.data.userId == request.auth.uid || admin()) &&
+        validExpense(request.resource.data) &&
+        request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time;
+      allow update: if active() && (resource.data.userId == request.auth.uid || admin()) &&
+        request.resource.data.userId == resource.data.userId &&
+        request.resource.data.createdAt == resource.data.createdAt &&
+        request.resource.data.updatedAt == request.time && validExpense(request.resource.data);
+      allow delete: if active() && (resource.data.userId == request.auth.uid || admin());
+    }
+    match /logs/{id} {
+      allow read: if admin();
+      allow write: if false;
+    }
+    match /system/bootstrap {
+      allow get: if signedIn();
+      allow create: if signedIn() &&
+        request.resource.data.keys().hasOnly(['uid', 'createdAt']) &&
+        request.resource.data.keys().hasAll(['uid', 'createdAt']) &&
+        request.resource.data.uid == request.auth.uid &&
+        request.resource.data.createdAt == request.time &&
+        !exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+      allow update, delete, list: if false;
+    }
+  }
+}

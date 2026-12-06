@@ -1,0 +1,13 @@
+{
+  "indexes": [
+    { "collectionGroup": "gastos", "queryScope": "COLLECTION", "fields": [
+      { "fieldPath": "userId", "order": "ASCENDING" },
+      { "fieldPath": "data", "order": "ASCENDING" }
+    ] },
+    { "collectionGroup": "gastos", "queryScope": "COLLECTION", "fields": [
+      { "fieldPath": "userId", "order": "ASCENDING" },
+      { "fieldPath": "categoria", "order": "ASCENDING" }
+    ] }
+  ],
+  "fieldOverrides": []
+}

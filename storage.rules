@@ -1,0 +1,22 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function active() {
+      return request.auth != null && firestore.exists(/databases/(default)/documents/users/$(request.auth.uid)) &&
+        (!('disabled' in firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data) ||
+         firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.disabled != true);
+    }
+    function admin() {
+      return active() && (firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.role == 'admin' ||
+        ('admin' in request.auth.token && request.auth.token.admin == true &&
+         (!('adminClaimRevoked' in firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data) ||
+          firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.adminClaimRevoked != true)));
+    }
+    match /users/{userId}/{allPaths=**} {
+      allow read: if active() && (request.auth.uid == userId || admin());
+      allow write: if admin() && (request.resource == null ||
+        (request.resource.size <= 5 * 1024 * 1024 &&
+         request.resource.contentType.matches('image/(jpeg|png|webp)')));
+    }
+  }
+}
