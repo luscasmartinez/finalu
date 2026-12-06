@@ -94,6 +94,29 @@ describe('primeiro administrador', () => {
       await assertSucceeds(batch.commit());
       await assertFails(getDoc(doc(userDb('bob'), 'gastos', 'importado-0')));
     });
+    it('aceita valores inteiros com parcelas fracionárias sem aceitar médias incorretas', async () => {
+      const alice = userDb('alice');
+      const gasto = { userId: 'alice', data: new Date('2025-01-10T12:00:00Z'), nomeLoja: 'Loja',
+        valorTotal: 100, parcelas: 3, valorParcela: 100 / 3, categoria: 'Outros', descricao: '',
+        origem: 'nubank', parcelaReferencia: 1, createdAt: serverTimestamp(), updatedAt: serverTimestamp() };
+      await assertSucceeds(setDoc(doc(alice, 'gastos', 'fracionario'), gasto));
+      await assertFails(setDoc(doc(alice, 'gastos', 'media-incorreta'), { ...gasto, valorParcela: 33 }));
+      await assertSucceeds(setDoc(doc(alice, 'gastos', 'nubank-inteiro'), { ...gasto, parcelas: 8, valorParcela: 12.5 }));
+      await assertSucceeds(setDoc(doc(alice, 'gastos', 'centavos'), { ...gasto, valorTotal: 0.57, parcelas: 57, valorParcela: 0.57 / 57 }));
+      await assertFails(setDoc(doc(alice, 'gastos', 'abaixo-minimo'), { ...gasto, valorTotal: 0.56, parcelas: 57, valorParcela: 0.56 / 57 }));
+    });
+    it('permite data futura apenas em parcela de referência Nubank válida', async () => {
+      const alice = userDb('alice');
+      const gasto = { userId: 'alice', data: new Date(Date.now() + 60 * 86400000), nomeLoja: 'Loja',
+        valorTotal: 100, parcelas: 4, valorParcela: 25, categoria: 'Outros', descricao: '',
+        origem: 'nubank', parcelaReferencia: 2, createdAt: serverTimestamp(), updatedAt: serverTimestamp() };
+      await assertSucceeds(setDoc(doc(alice, 'gastos', 'futuro'), gasto));
+      await assertSucceeds(updateDoc(doc(alice, 'gastos', 'futuro'), { nomeLoja: 'Loja atualizada', updatedAt: serverTimestamp() }));
+      const { parcelaReferencia: _reference, origem: _origin, ...manual } = gasto;
+      await assertFails(setDoc(doc(alice, 'gastos', 'manual-futuro'), manual));
+      await assertFails(setDoc(doc(alice, 'gastos', 'nubank-sem-parcela'), { ...manual, origem: 'nubank' }));
+      await assertFails(setDoc(doc(alice, 'gastos', 'parcela-invalida'), { ...gasto, parcelaReferencia: 5 }));
+    });
   });
   it('impede criar um marcador isolado ou em nome de outro usuário', async () => {
     const database = userDb('mallory');

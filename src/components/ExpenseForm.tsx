@@ -30,7 +30,7 @@ export function ExpenseForm({ userId, expense, onDone }: { userId: string; expen
     catch (error) { toast.error(friendlyError(error)); } finally { setBusy(false); }
   }
   return <form onSubmit={submit} className="space-y-4">
-    <div className="grid gap-4 sm:grid-cols-2"><Field label="Data da compra *"><Input type="date" max={today()} value={date} onChange={(e) => setDate(e.target.value)} required /></Field>
+    <div className="grid gap-4 sm:grid-cols-2"><Field label={expense?.parcelaReferencia !== undefined ? 'Data da parcela de referência *' : 'Data da compra *'}><Input type="date" max={expense?.parcelaReferencia !== undefined ? undefined : today()} value={date} onChange={(e) => setDate(e.target.value)} required /></Field>
     <Field label="Valor total (R$) *"><Input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0,00" required /></Field></div>
     <Field label="Nome da loja"><Input value={store} onChange={(e) => setStore(e.target.value)} placeholder="Ex.: Mercado do bairro" maxLength={150} /></Field>
     <div className="grid gap-4 sm:grid-cols-2"><Field label="Categoria *"><Select value={category} onChange={(e) => setCategory(e.target.value as ExpenseInput['categoria'])}>{CATEGORIES.map((x) => <option key={x}>{x}</option>)}</Select></Field>

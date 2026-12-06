@@ -55,7 +55,7 @@ export function validateInput(input: ExpenseInput): string[] {
   if (Number.isNaN(input.data.getTime())) errors.push('Data inválida.');
   else {
     const date = `${input.data.getFullYear()}-${String(input.data.getMonth() + 1).padStart(2, '0')}-${String(input.data.getDate()).padStart(2, '0')}`;
-    if (date > today()) errors.push('A data não pode estar no futuro.');
+    if (date > today() && !(input.origem === 'nubank' && input.parcelaReferencia !== undefined)) errors.push('A data não pode estar no futuro.');
   }
   if (!Number.isFinite(input.valorTotal) || input.valorTotal <= 0 || !Number.isSafeInteger(Math.round(input.valorTotal * 100))) errors.push('Valor deve ser maior que zero.');
   if (!Number.isInteger(input.parcelas) || input.parcelas < 1 || input.parcelas > 120) errors.push('Parcelas deve ser um inteiro entre 1 e 120.');

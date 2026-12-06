@@ -1,4 +1,4 @@
-import type { Expense } from '../types';
+import type { Expense, ExpenseInput } from '../types';
 
 export interface Occurrence { expense: Expense; date: Date; amount: number }
 export interface Filters { start: string; end: string; category: string; store: string }
@@ -27,6 +27,16 @@ export function occurrences(expenses: Expense[]): Occurrence[] {
       return { expense, date: new Date(first.getFullYear(), first.getMonth(), day, 12), amount: (expense.tipoLancamento === 'estorno' ? -1 : 1) * (base + (index < remainder ? 1 : 0)) / 100 };
     });
   });
+}
+export function isPotentialNubankDuplicate(expense: Expense, input: ExpenseInput): boolean {
+  if (expense.origem !== 'nubank' ||
+    (expense.nomeLoja || '').toLocaleLowerCase('pt-BR') !== input.nomeLoja.toLocaleLowerCase('pt-BR') ||
+    expense.parcelas !== input.parcelas || (!!expense.tipoLancamento !== !!input.tipoLancamento)) return false;
+  if (input.parcelaReferencia === undefined && Math.round(expense.valorTotal * 100) !== Math.round(input.valorTotal * 100)) return false;
+  return expense.tipoLancamento === 'pagamento'
+    ? monthKey(expense.data.toDate()) === monthKey(input.data)
+    : occurrences([expense]).some((item, index) => monthKey(item.date) === monthKey(input.data) &&
+      (input.parcelaReferencia === undefined || index + 1 === input.parcelaReferencia));
 }
 export function installmentTotals(expense: Expense, now: Date) {
   const items = occurrences([expense]);

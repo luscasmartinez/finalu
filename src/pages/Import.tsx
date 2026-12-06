@@ -5,7 +5,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { useExpenses } from '../hooks/useExpenses';
 import { ImportExpensesError, importExpenses } from '../services/expenses';
 import { detectMapping, fields, isNubankSheet, parseRows, readSheet, type Field as MappingField } from '../utils/parsers';
-import { monthKey, occurrences } from '../utils/analytics';
+import { isPotentialNubankDuplicate } from '../utils/analytics';
 import { currency, dateBR, friendlyError } from '../utils/formatters';
 import { Button, Empty, Field, Select } from '../components/ui';
 
@@ -27,13 +27,7 @@ export function ImportPage() {
     for (const row of parsed) {
       const input = row.input;
       if (!input || !nubank) continue;
-      if (items.some((expense) => expense.origem === 'nubank' &&
-        (expense.nomeLoja || '').toLocaleLowerCase('pt-BR') === input.nomeLoja.toLocaleLowerCase('pt-BR') &&
-        expense.parcelas === input.parcelas && (!!expense.tipoLancamento === !!input.tipoLancamento) &&
-        Math.round(expense.valorTotal * 100) === Math.round(input.valorTotal * 100) &&
-        (expense.tipoLancamento === 'pagamento' ? monthKey(expense.data.toDate()) === monthKey(input.data) :
-          occurrences([expense]).some((item, index) => monthKey(item.date) === monthKey(input.data) &&
-            (input.parcelaReferencia === undefined || index + 1 === input.parcelaReferencia))))) duplicates.add(row.line);
+      if (items.some((expense) => isPotentialNubankDuplicate(expense, input))) duplicates.add(row.line);
     }
     return duplicates;
   }, [items, parsed, nubank]);
@@ -65,7 +59,7 @@ export function ImportPage() {
   return <><div className="page-heading"><div><div className="breadcrumb">FINANÇAS <span>/</span> IMPORTAR PLANILHA</div><h1>Importar planilha</h1><p>Traga seus gastos para cá de um jeito simples e rápido.</p></div><a className="btn btn-secondary" href="/modelo-gastos.csv" download><Download size={17} /> Baixar modelo CSV</a></div>
     <div className="import-layout"><section className="panel p-6"><div className="panel-heading"><div><h2>Selecione um arquivo</h2><p>Importe seus dados em poucos passos</p></div></div><label className="upload-zone"><div className="upload-icon"><UploadCloud size={25} /></div><strong>{name || 'Escolha sua planilha'}</strong><span>CSV ou XLSX com cabeçalho e dados</span><span className="upload-action">Selecionar arquivo</span><input type="file" accept=".csv,.xlsx" className="sr-only" onChange={selectFile} /></label><p className="helper-text">Inclua as colunas de data e valor total. Loja, parcelas, categoria e descrição são opcionais.</p></section>
     <aside className="panel p-6"><div className="guide-icon"><FileSpreadsheet size={22} /></div><h2 className="mt-4">Antes de importar</h2><p className="mt-2 text-sm leading-6 text-muted">Prepare sua planilha seguindo estas orientações:</p><ol className="guide-list"><li>Use a primeira linha como cabeçalho.</li><li>Datas no formato DD/MM/AAAA ou AAAA-MM-DD.</li><li>Use aspas para vírgulas em CSV.</li><li>Revise os dados antes de confirmar.</li></ol></aside></div>
-    {!!rows.length && <><section className="panel mt-5 p-6"><div className="panel-heading"><div><h2>Mapear colunas</h2><p>Confira se as colunas foram identificadas corretamente.</p></div></div><label className="flex items-center gap-2 mb-4"><input type="checkbox" checked={nubank} onChange={(e) => { setNubank(e.target.checked); setSelection({}); }} /> Interpretar como fatura Nubank (valor por parcela)</label>{nubank && <div className="notice mb-4">A data de cada linha é considerada o mês da parcela indicada, não o vencimento da fatura. Outras parcelas são estimadas pelo mesmo valor. Valores negativos são registrados como possíveis estornos e reduzem despesas; edite-os se forem pagamentos. A comparação de duplicados é aproximada: confira também compras iguais e gastos manuais.</div>}<div className="mapping-grid">{fields.map((field) => <Field label={`${field.label}${field.required ? ' *' : ''}`} key={field.key}><Select value={mapping[field.key]} onChange={(e) => { setMapping({ ...mapping, [field.key]: Number(e.target.value) }); setSelection({}); }}><option value={-1}>Não importar</option>{rows[0].map((header, i) => <option value={i} key={i}>{String(header || `Coluna ${i + 1}`)}</option>)}</Select></Field>)}</div></section>
+    {!!rows.length && <><section className="panel mt-5 p-6"><div className="panel-heading"><div><h2>Mapear colunas</h2><p>Confira se as colunas foram identificadas corretamente.</p></div></div><label className="flex items-center gap-2 mb-4"><input type="checkbox" checked={nubank} onChange={(e) => { setNubank(e.target.checked); setSelection({}); }} /> Interpretar como fatura Nubank (valor por parcela)</label>{nubank && <div className="notice mb-4">A data de cada linha é considerada o mês da parcela indicada, não o vencimento da fatura; parcelas de referência podem ter data futura. Outras parcelas são estimadas pelo mesmo valor. Valores negativos são registrados como possíveis estornos e reduzem despesas; edite-os se forem pagamentos. A comparação de duplicados é aproximada: confira também compras iguais e gastos manuais.</div>}<div className="mapping-grid">{fields.map((field) => <Field label={`${field.label}${field.required ? ' *' : ''}`} key={field.key}><Select value={mapping[field.key]} onChange={(e) => { setMapping({ ...mapping, [field.key]: Number(e.target.value) }); setSelection({}); }}><option value={-1}>Não importar</option>{rows[0].map((header, i) => <option value={i} key={i}>{String(header || `Coluna ${i + 1}`)}</option>)}</Select></Field>)}</div></section>
     <section className="panel mt-5"><div className="list-toolbar"><div><h2>Prévia da importação</h2><p>{valid.length} selecionada(s) · {parsed.filter((row) => row.errors.length).length} com erro</p></div><Button onClick={submit} disabled={busy || loading || !!expenseError || imported || interrupted || !valid.length || mapping.data < 0 || mapping.valorTotal < 0}>{busy ? 'Importando...' : imported ? 'Importação finalizada' : interrupted ? 'Importação interrompida' : `Importar ${valid.length} selecionada(s)`}</Button></div>
       {expenseError && <div className="error-box m-5">Não foi possível verificar gastos existentes: {expenseError}</div>}
       {interrupted && <div className="error-box m-5">Alguns registros foram importados. Confira seus gastos antes de selecionar o arquivo novamente, para evitar duplicações.</div>}

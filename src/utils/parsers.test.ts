@@ -1,7 +1,8 @@
-import { describe, expect, it } from 'vitest';
-import { detectMapping, isNubankSheet, parseAmount, parseDate, parseRows } from './parsers';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { detectMapping, isNubankSheet, parseAmount, parseDate, parseRows, readSheet } from './parsers';
 
 describe('importação de planilhas', () => {
+  afterEach(() => { vi.useRealTimers(); });
   it('reconhece colunas com variações e valida cada linha', () => {
     const rows = [
       ['DATA COMPRA', 'Nome Loja', 'Valor Total', 'Parcelas', 'categoria'],
@@ -38,5 +39,19 @@ describe('importação de planilhas', () => {
     expect(result[1].input).toMatchObject({ valorTotal: 98, parcelas: 1, tipoLancamento: 'estorno' });
     expect(result[2].errors).toContain('Parcela atual inválida.');
     expect(result[3].errors).toContain('Formato de parcela não reconhecido; revise a linha.');
+  });
+  it('lê fatura CSV com parcelas de referência futuras, mantendo a restrição para outros gastos', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 11, 6, 12));
+    const file = new File([
+      'date,title,amount\n2027-01-06,Loja A - Parcela 2/12,"249,62"\n2026-12-24,Loja B - Parcela 2/2,"110,00"\n2027-01-05,Compra avulsa,"10,00"\n',
+    ], 'fatura.csv', { type: 'text/csv' });
+    const rows = await readSheet(file);
+    expect(isNubankSheet(rows[0])).toBe(true);
+    const parsed = parseRows(rows, detectMapping(rows[0]), true);
+    expect(parsed[0].input).toMatchObject({ origem: 'nubank', parcelas: 12, parcelaReferencia: 2 });
+    expect(parsed[1].input).toMatchObject({ origem: 'nubank', parcelas: 2, parcelaReferencia: 2 });
+    expect(parsed[2].errors).toContain('A data não pode estar no futuro.');
+    expect(parseRows(rows, detectMapping(rows[0]), false)[0].errors).toContain('A data não pode estar no futuro.');
   });
 });

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Timestamp } from 'firebase/firestore';
 import type { Expense } from '../types';
-import { dashboardPeriod, filterOccurrences, installmentTotals, monthKey, monthTotals, occurrences } from './analytics';
+import { dashboardPeriod, filterOccurrences, installmentTotals, isPotentialNubankDuplicate, monthKey, monthTotals, occurrences } from './analytics';
 import { budgetForMonth } from './budget';
 import { localDate } from './formatters';
 
@@ -54,5 +54,13 @@ describe('parcelas e filtros', () => {
     const past = dashboardPeriod({ ...filters, end: '2026-02-20' }, now);
     expect(monthKey(past.reference)).toBe('2026-02');
     expect(localDate(past.yearEnd)).toBe('2026-02-28');
+  });
+  it('sinaliza parcelas da mesma compra mesmo com valores diferentes, sem confundir outras compras', () => {
+    const imported: Expense = { ...expense, data: Timestamp.fromDate(new Date(2026, 10, 12)), origem: 'nubank', parcelaReferencia: 1, parcelas: 12, valorTotal: 745.32, valorParcela: 62.11 };
+    const next = { data: new Date(2026, 11, 12), nomeLoja: 'cinema', valorTotal: 744.84, parcelas: 12, categoria: 'Lazer' as const, descricao: '', origem: 'nubank' as const, parcelaReferencia: 2 };
+    expect(isPotentialNubankDuplicate(imported, next)).toBe(true);
+    expect(isPotentialNubankDuplicate(imported, { ...next, data: new Date(2027, 0, 12) })).toBe(false);
+    expect(isPotentialNubankDuplicate(imported, { ...next, nomeLoja: 'Outra loja' })).toBe(false);
+    expect(isPotentialNubankDuplicate(imported, { ...next, parcelaReferencia: undefined })).toBe(false);
   });
 });
