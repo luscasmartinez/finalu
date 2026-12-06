@@ -80,6 +80,20 @@ describe('primeiro administrador', () => {
       await assertSucceeds(updateDoc(doc(alice, 'gastos', 'estorno'), { tipoLancamento: 'pagamento', updatedAt: serverTimestamp() }));
       await assertFails(updateDoc(doc(alice, 'gastos', 'estorno'), { tipoLancamento: 'outro', updatedAt: serverTimestamp() }));
     });
+    it('permite um lote de importação Nubank sem abrir acesso a outro usuário', async () => {
+      const alice = userDb('alice');
+      const batch = writeBatch(alice);
+      for (let i = 0; i < 6; i++) {
+        batch.set(doc(alice, 'gastos', `importado-${i}`), {
+          userId: 'alice', data: new Date('2025-01-10T12:00:00Z'), nomeLoja: 'Loja',
+          valorTotal: 2996.04, parcelas: 12, valorParcela: 2996.04 / 12,
+          categoria: 'Outros', descricao: '', origem: 'nubank', parcelaReferencia: 1,
+          createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+        });
+      }
+      await assertSucceeds(batch.commit());
+      await assertFails(getDoc(doc(userDb('bob'), 'gastos', 'importado-0')));
+    });
   });
   it('impede criar um marcador isolado ou em nome de outro usuário', async () => {
     const database = userDb('mallory');

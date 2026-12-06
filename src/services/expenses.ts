@@ -1,6 +1,17 @@
 import { collection, deleteDoc, doc, onSnapshot, query, serverTimestamp, Timestamp, updateDoc, where, writeBatch, type Unsubscribe } from 'firebase/firestore';
 import { db } from './firebase';
 import type { Expense, ExpenseInput } from '../types';
+import { friendlyError } from '../utils/formatters';
+
+const IMPORT_BATCH_SIZE = 6;
+
+export class ImportExpensesError extends Error {
+  constructor(public readonly imported: number, error: unknown) {
+    const permissionDenied = typeof error === 'object' && error !== null && 'code' in error && error.code === 'permission-denied';
+    super(`Importação interrompida após ${imported} registro(s). ${friendlyError(error)}${permissionDenied ? ' Verifique se as regras atuais do Firestore foram publicadas e se sua conta está ativa.' : ''}`);
+    this.name = 'ImportExpensesError';
+  }
+}
 
 function dataFor(input: ExpenseInput) {
   return { ...input, data: Timestamp.fromDate(input.data), valorParcela: input.valorTotal / input.parcelas };
@@ -19,18 +30,19 @@ export async function saveExpense(userId: string, input: ExpenseInput, id?: stri
   }
 }
 export async function importExpenses(userId: string, inputs: ExpenseInput[]) {
-  // Firestore permits at most 500 writes per batch. A failed batch is reported to the caller.
+  // Each write can use three rule document accesses; batches are limited to 20.
   let imported = 0;
-  for (let i = 0; i < inputs.length; i += 400) {
+  for (let i = 0; i < inputs.length; i += IMPORT_BATCH_SIZE) {
     const batch = writeBatch(db);
-    inputs.slice(i, i + 400).forEach((input) => batch.set(doc(collection(db, 'gastos')), {
+    const chunk = inputs.slice(i, i + IMPORT_BATCH_SIZE);
+    chunk.forEach((input) => batch.set(doc(collection(db, 'gastos')), {
       ...dataFor(input), userId, createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
     }));
     try {
       await batch.commit();
-      imported += Math.min(400, inputs.length - i);
+      imported += chunk.length;
     } catch (error) {
-      throw new Error(`Importação interrompida após ${imported} registro(s). ${error instanceof Error ? error.message : 'Erro no Firebase.'}`);
+      throw new ImportExpensesError(imported, error);
     }
   }
 }
