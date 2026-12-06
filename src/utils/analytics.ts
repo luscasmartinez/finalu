@@ -4,6 +4,15 @@ export interface Occurrence { expense: Expense; date: Date; amount: number }
 export interface Filters { start: string; end: string; category: string; store: string }
 export const monthKey = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
 
+export function dashboardPeriod(filters: Filters, now: Date) {
+  const selected = filters.start || filters.end;
+  const reference = selected ? new Date(Number(selected.slice(0, 4)), Number(selected.slice(5, 7)) - 1, 1, 12) : now;
+  const yearEnd = monthKey(reference) === monthKey(now)
+    ? now
+    : new Date(reference.getFullYear(), reference.getMonth() + 1, 0, 12);
+  return { reference, yearEnd };
+}
+
 // Each purchase stays editable as one document; cents are distributed across its installments.
 export function occurrences(expenses: Expense[]): Occurrence[] {
   return expenses.flatMap((expense) => {
