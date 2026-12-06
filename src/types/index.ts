@@ -23,6 +23,9 @@ export interface Expense {
   valorParcela: number;
   categoria: Category;
   descricao?: string;
+  origem?: 'nubank';
+  parcelaReferencia?: number;
+  tipoLancamento?: 'estorno' | 'pagamento';
   createdAt: Timestamp;
   updatedAt: Timestamp;
 }
@@ -33,6 +36,9 @@ export interface ExpenseInput {
   parcelas: number;
   categoria: Category;
   descricao: string;
+  origem?: 'nubank';
+  parcelaReferencia?: number;
+  tipoLancamento?: 'estorno' | 'pagamento';
 }
 
 export interface Salary {

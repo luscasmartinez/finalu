@@ -14,8 +14,8 @@ export const fields: { key: Field; label: string; required?: boolean }[] = [
 const normalize = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
 const aliases: Record<Field, string[]> = {
   data: ['data', 'date', 'datacompra'],
-  nomeLoja: ['nomeloja', 'loja', 'estabelecimento', 'comercio'],
-  valorTotal: ['valortotal', 'valor', 'total', 'preco'],
+  nomeLoja: ['nomeloja', 'loja', 'estabelecimento', 'comercio', 'title'],
+  valorTotal: ['valortotal', 'valor', 'total', 'preco', 'amount'],
   parcelas: ['parcelas', 'numeroparcelas', 'qtdparcelas'],
   categoria: ['categoria', 'category'],
   descricao: ['descricao', 'observacao', 'obs'],
@@ -59,24 +59,45 @@ export function validateInput(input: ExpenseInput): string[] {
   }
   if (!Number.isFinite(input.valorTotal) || input.valorTotal <= 0 || !Number.isSafeInteger(Math.round(input.valorTotal * 100))) errors.push('Valor deve ser maior que zero.');
   if (!Number.isInteger(input.parcelas) || input.parcelas < 1 || input.parcelas > 120) errors.push('Parcelas deve ser um inteiro entre 1 e 120.');
+  if (input.parcelaReferencia !== undefined && (!Number.isInteger(input.parcelaReferencia) || input.parcelaReferencia < 1 || input.parcelaReferencia > input.parcelas)) errors.push('Parcela atual inválida.');
+  if ((input.parcelaReferencia !== undefined || input.tipoLancamento !== undefined) && input.origem !== 'nubank') errors.push('Origem do lançamento inválida.');
+  if (input.tipoLancamento && (input.parcelas !== 1 || input.parcelaReferencia !== undefined)) errors.push('Estorno ou pagamento não pode ser parcelado.');
   if (Math.round(input.valorTotal * 100) < input.parcelas) errors.push('Cada parcela deve ter pelo menos R$ 0,01.');
   if (!CATEGORIES.includes(input.categoria)) errors.push('Categoria inválida.');
   if (input.nomeLoja.length > 150 || input.descricao.length > 1000) errors.push('Loja ou descrição excede o limite de caracteres.');
   return errors;
 }
-export function parseRows(rows: Cell[][], mapping: Record<Field, number>): ParsedRow[] {
+export function isNubankSheet(headers: Cell[]): boolean {
+  const normalized = headers.map((header) => normalize(String(header ?? '')));
+  return ['date', 'title', 'amount'].every((name) => normalized.includes(name));
+}
+export function parseRows(rows: Cell[][], mapping: Record<Field, number>, nubank = false): ParsedRow[] {
   return rows.slice(1).map((cells, index) => {
     const get = (field: Field) => mapping[field] < 0 ? null : cells[mapping[field]] ?? null;
     const date = parseDate(get('data'));
     const categoryText = String(get('categoria') ?? '').trim();
     const category = CATEGORIES.find((c) => normalize(c) === normalize(categoryText));
     const installments = get('parcelas');
+    const title = String(get('nomeLoja') ?? '').trim();
+    const installmentMatch = nubank ? /^(.*?)\s*-\s*parcela\s+(\d+)\s*\/\s*(\d+)\s*$/i.exec(title) : null;
+    const amountText = String(get('valorTotal') ?? '').trim();
+    const negative = nubank && /^-/.test(amountText);
+    const amount = parseAmount(negative ? amountText.slice(1) : get('valorTotal'));
+    const count = installmentMatch ? Number(installmentMatch[3]) : 1;
     const input: ExpenseInput = {
-      data: date ?? new Date(NaN), nomeLoja: String(get('nomeLoja') ?? '').trim(),
+      data: date ?? new Date(NaN), nomeLoja: installmentMatch ? installmentMatch[1].trim() : title,
       valorTotal: parseAmount(get('valorTotal')), parcelas: installments === null || String(installments).trim() === '' ? 1 : Number(installments),
       categoria: (category || 'Outros') as Category, descricao: String(get('descricao') ?? '').trim(),
     };
+    if (nubank) {
+      input.origem = 'nubank';
+      input.valorTotal = Math.round(amount * 100) * count / 100;
+      input.parcelas = count;
+      if (installmentMatch) input.parcelaReferencia = Number(installmentMatch[2]);
+      if (negative) input.tipoLancamento = 'estorno';
+    }
     const errors = validateInput(input);
+    if (nubank && /-\s*parcela\b/i.test(title) && !installmentMatch) errors.push('Formato de parcela não reconhecido; revise a linha.');
     if (categoryText && !category) errors.push('Categoria não reconhecida.');
     return { line: index + 2, input: errors.length ? undefined : input, errors, cells };
   });

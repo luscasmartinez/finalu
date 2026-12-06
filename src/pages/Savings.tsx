@@ -16,12 +16,12 @@ export function Savings() {
   const previous = categoryTotals(all.filter((x) => monthKey(x.date) === previousKey));
   const growth = current.map((x) => {
     const before = previous.find((y) => y.name === x.name)?.value || 0;
-    return { ...x, before, difference: x.value - before, percent: before ? (x.value - before) / before * 100 : null };
-  }).filter((x) => x.difference > 0).sort((a, b) => b.difference - a.difference).slice(0, 3);
+    return { ...x, before, difference: x.value - before, percent: before > 0 ? (x.value - before) / before * 100 : null };
+  }).filter((x) => x.value > 0 && x.difference > 0).sort((a, b) => b.difference - a.difference).slice(0, 3);
   const months = monthTotals(all, now, 4);
   const average = months.slice(0, 3).reduce((a, x) => a + x.total, 0) / 3;
   const total = months[3].total;
-  const biggest = current[0];
+  const biggest = current.find((category) => category.value > 0);
   return <><div className="page-heading"><div><div className="breadcrumb">FINANÇAS <span>/</span> ANÁLISE DE ECONOMIA</div><h1>Boas escolhas começam aqui<span className="wave"> ✳</span></h1><p>Pequenos ajustes podem fazer uma grande diferença no futuro.</p></div></div>
     {error && <div className="error-box mb-5">{error}</div>}{loading ? <div className="panel p-6">Carregando análise...</div> : !items.length ? <div className="panel"><Empty title="Sem dados para analisar" text="Registre seus gastos para receber sugestões." /></div> : <>
       <div className="insight-hero"><div className="insight-hero-icon"><Sparkles size={24} /></div><div><span className="eyebrow light">UM OLHAR PARA SEU MÊS</span><h2>{average > 0 && total > average ? 'Seus gastos estão acima da média' : 'Acompanhe seus hábitos de perto'}</h2><p>{average > 0 && total > average ? `Neste mês, você gastou ${currency(total)}, acima da média de ${currency(average)} dos três meses anteriores.` : `Sua média dos três meses anteriores é ${currency(average)}. Acompanhar seus gastos é o primeiro passo para economizar.`}</p></div></div>

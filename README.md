@@ -86,12 +86,24 @@ Se o Authentication criar a conta mas o Firestore falhar, a conta é preservada.
    git remote add origin URL_DO_SEU_REPOSITORIO
    git push -u origin main
    ```
-2. Importe o repositório na Vercel. O framework é Vite; comando de build `npm run build`; diretório de saída `dist`.
+2. Importe o repositório na Vercel. O framework é Vite; comando de instalação `npm ci`; comando de build `npm run build`; diretório de saída `dist`. O `vercel.json` define `npm ci` para instalar as dependências do zero com o lockfile.
 3. Configure na Vercel todas as variáveis `VITE_FIREBASE_*` de `.env.example` nos ambientes desejados e faça o deploy. Variáveis modificadas exigem um novo deploy.
 4. Em Firebase Authentication → Settings → Authorized domains, adicione o domínio de produção da Vercel e, se necessário, cada domínio de preview.
 5. Publique as regras, índices e Cloud Functions com o CLI como indicado acima. A Vercel não faz esse deploy automaticamente. Configure também o CORS do bucket para os domínios desejados.
 
 `vercel.json` encaminha rotas da SPA para `index.html`. Para Firebase Hosting como alternativa: `npm run build` e `firebase deploy --project financasnalu --only hosting`.
+
+### Erro `tsc: Permission denied` na Vercel
+
+Não envie `node_modules`, `functions/node_modules` ou `dist` ao GitHub: arquivos instalados no Windows podem não funcionar no Linux da Vercel. O `.gitignore` impede novos arquivos nessas pastas de serem adicionados, mas não remove os que já estão versionados. Em uma cópia local do repositório Git, execute:
+
+```powershell
+git rm -r --cached -- node_modules functions\node_modules dist
+git commit -m "Remove dependências e build do repositório"
+git push origin main
+```
+
+`--cached` remove os arquivos do Git, sem apagá-los do computador. Mantenha os dois arquivos `package-lock.json`. Caso não tenha uma cópia Git local, clone o repositório primeiro e execute os comandos dentro da pasta clonada. Depois, na Vercel, confirme em **Settings → Build and Deployment** que o Install Command é `npm ci` e faça um novo deploy, preferencialmente sem reutilizar o cache.
 
 ## Regras de negócio
 
@@ -103,6 +115,9 @@ Se o Authentication criar a conta mas o Firestore falhar, a conta é preservada.
 - Data da compra não pode ser futura; parcelas são de 1 a 120, com pelo menos R$ 0,01 por parcela. O gráfico mensal inclui as parcelas previstas do mês corrente; total anual e gastos recentes incluem ocorrências até hoje. A média mensal é o total anual dividido pelo número de meses decorridos no ano. Os filtros do dashboard se aplicam às ocorrências, inclusive aos cards e gráficos.
 - A análise compara o mês corrente com o anterior por aumento absoluto, apresenta até três categorias e evita dividir por zero. O alerta compara o mês corrente com a média dos três meses anteriores, incluindo meses sem gastos. A sugestão simula reduzir 10% da maior categoria e manter a redução por 12 meses.
 - Importe CSV ou XLSX com cabeçalho; o mapeamento é editável, nomes são reconhecidos sem diferenciar caixa e acentos. Datas BR/ISO e células de data do Excel são aceitas. Em CSV com delimitador vírgula, envolva valores como `"120,50"` em aspas; ponto e vírgula também é detectado. Apenas linhas válidas são importadas. Arquivos grandes são divididos em lotes de 400; se um lote falhar, o aplicativo informa quantos registros já foram gravados e bloqueia uma repetição automática para evitar duplicações. Confira os registros antes de reenviar.
+- Arquivos com colunas `date`, `title` e `amount` ativam a interpretação Nubank; também é possível ativá-la manualmente em CSV/XLSX. `Parcela 2/6` significa que o valor da linha é a segunda parcela, no mês da data informada; a primeira é estimada para o mês anterior e as demais para os meses seguintes. A data da linha é usada como referência, **não** o vencimento no nome do arquivo. O valor total e as demais parcelas são estimados usando o valor da parcela atual, que pode diferir dos valores reais.
+- Em **Meus gastos**, o valor pago estimado soma parcelas em meses anteriores e o valor a pagar inclui o mês atual e meses seguintes. Isso não verifica pagamentos reais. Lançamentos negativos são registrados inicialmente como possíveis estornos, abatendo despesas; edite o lançamento e escolha pagamento caso corresponda ao pagamento da fatura (que não altera as despesas). Confira a categoria do estorno. O importador destaca possíveis duplicados de importações Nubank anteriores e os desmarca, mas essa comparação é aproximada: compras iguais podem ser distintas e lançamentos manuais ou duplicados no mesmo arquivo podem passar despercebidos.
+- A leitura dos arquivos ocorre no navegador. Apenas os registros importados são gravados no Firestore; o arquivo original não é enviado. Administradores podem visualizar os dados dos usuários. Para habilitar os novos campos, publique novamente `firestore.rules` antes de importar.
 - No admin, o total por usuário soma o valor integral das compras, não somente parcelas vencidas. O dashboard permite visualizar e gerir gastos de outro usuário. Os logs administrativos são criados exclusivamente no servidor.
 - O servidor desativa a conta e cria um marcador permanente antes de excluir gastos em lotes e remover Auth/perfil. Se a operação falhar, repita a exclusão no painel; os gastos já excluídos não voltam. Os arquivos do Storage não são excluídos automaticamente: remova-os administrativamente após a exclusão quando necessário. Somente administradores enviam fotos; usuários leem apenas as suas.
 - A autorização é aplicada no Firestore, Storage e Cloud Functions; a proteção de rotas é apenas interface. Mantenha contas de administrador e credenciais do projeto protegidas.

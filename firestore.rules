@@ -22,7 +22,7 @@ service cloud.firestore {
     }
     function validExpense(d) {
       return d.keys().hasOnly(['userId', 'data', 'nomeLoja', 'valorTotal', 'parcelas', 'valorParcela',
-        'categoria', 'descricao', 'createdAt', 'updatedAt']) &&
+        'categoria', 'descricao', 'origem', 'parcelaReferencia', 'tipoLancamento', 'createdAt', 'updatedAt']) &&
         d.keys().hasAll(['userId', 'data', 'valorTotal', 'parcelas', 'valorParcela', 'categoria', 'createdAt', 'updatedAt']) &&
         d.userId is string && d.data is timestamp && d.data <= request.time &&
         d.valorTotal is number && d.valorTotal > 0 && d.parcelas is int && d.parcelas >= 1 && d.parcelas <= 120 &&
@@ -31,6 +31,11 @@ service cloud.firestore {
         d.categoria in ['Alimentação', 'Transporte', 'Lazer', 'Saúde', 'Moradia', 'Educação', 'Outros'] &&
         (!('nomeLoja' in d) || (d.nomeLoja is string && d.nomeLoja.size() <= 150)) &&
         (!('descricao' in d) || (d.descricao is string && d.descricao.size() <= 1000)) &&
+        (!('origem' in d) || d.origem == 'nubank') &&
+        (!('parcelaReferencia' in d) || (('origem' in d) && d.origem == 'nubank' &&
+          d.parcelaReferencia is int && d.parcelaReferencia >= 1 && d.parcelaReferencia <= d.parcelas)) &&
+        (!('tipoLancamento' in d) || (('origem' in d) && d.origem == 'nubank' &&
+          d.tipoLancamento in ['estorno', 'pagamento'] && d.parcelas == 1 && !('parcelaReferencia' in d))) &&
         d.createdAt is timestamp && d.updatedAt is timestamp;
     }
     match /users/{uid} {

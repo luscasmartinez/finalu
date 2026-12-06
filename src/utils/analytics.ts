@@ -7,16 +7,25 @@ export const monthKey = (date: Date) => `${date.getFullYear()}-${String(date.get
 // Each purchase stays editable as one document; cents are distributed across its installments.
 export function occurrences(expenses: Expense[]): Occurrence[] {
   return expenses.flatMap((expense) => {
+    if (expense.tipoLancamento === 'pagamento') return [];
     const date = expense.data.toDate();
     const cents = Math.round(expense.valorTotal * 100);
     const base = Math.floor(cents / expense.parcelas);
     const remainder = cents % expense.parcelas;
     return Array.from({ length: expense.parcelas }, (_, index) => {
-      const first = new Date(date.getFullYear(), date.getMonth() + index, 1, 12);
+      const first = new Date(date.getFullYear(), date.getMonth() + index - ((expense.parcelaReferencia ?? 1) - 1), 1, 12);
       const day = Math.min(date.getDate(), new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate());
-      return { expense, date: new Date(first.getFullYear(), first.getMonth(), day, 12), amount: (base + (index < remainder ? 1 : 0)) / 100 };
+      return { expense, date: new Date(first.getFullYear(), first.getMonth(), day, 12), amount: (expense.tipoLancamento === 'estorno' ? -1 : 1) * (base + (index < remainder ? 1 : 0)) / 100 };
     });
   });
+}
+export function installmentTotals(expense: Expense, now: Date) {
+  const items = occurrences([expense]);
+  const current = monthKey(now);
+  return {
+    paid: items.filter((item) => monthKey(item.date) < current).reduce((sum, item) => sum + Math.round(item.amount * 100), 0) / 100,
+    due: items.filter((item) => monthKey(item.date) >= current).reduce((sum, item) => sum + Math.round(item.amount * 100), 0) / 100,
+  };
 }
 export function filterOccurrences(items: Occurrence[], filters: Filters): Occurrence[] {
   return items.filter(({ expense, date }) => {

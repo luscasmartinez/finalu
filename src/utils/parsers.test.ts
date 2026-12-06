@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { detectMapping, parseAmount, parseDate, parseRows } from './parsers';
+import { detectMapping, isNubankSheet, parseAmount, parseDate, parseRows } from './parsers';
 
 describe('importação de planilhas', () => {
   it('reconhece colunas com variações e valida cada linha', () => {
@@ -23,5 +23,20 @@ describe('importação de planilhas', () => {
   it('rejeita valores inválidos', () => {
     expect(parseAmount('R$ 1.234,56')).toBe(1234.56);
     expect(parseAmount('1,234')).toBeNaN();
+  });
+  it('interpreta parcelas e valores negativos de uma fatura Nubank', () => {
+    const rows = [
+      ['date', 'title', 'amount'],
+      ['2025-12-02', 'Loja Exemplo - Parcela 2/6', '57,58'],
+      ['2025-12-02', 'Loja Exemplo', '- 98,00'],
+      ['2025-12-02', 'Loja - Parcela 7/6', '10,00'],
+      ['2025-12-02', 'Loja - Parcela incorreta', '10,00'],
+    ];
+    expect(isNubankSheet(rows[0])).toBe(true);
+    const result = parseRows(rows, detectMapping(rows[0]), true);
+    expect(result[0].input).toMatchObject({ nomeLoja: 'Loja Exemplo', valorTotal: 345.48, parcelas: 6, parcelaReferencia: 2, origem: 'nubank' });
+    expect(result[1].input).toMatchObject({ valorTotal: 98, parcelas: 1, tipoLancamento: 'estorno' });
+    expect(result[2].errors).toContain('Parcela atual inválida.');
+    expect(result[3].errors).toContain('Formato de parcela não reconhecido; revise a linha.');
   });
 });

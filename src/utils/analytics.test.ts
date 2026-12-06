@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Timestamp } from 'firebase/firestore';
 import type { Expense } from '../types';
-import { filterOccurrences, monthTotals, occurrences } from './analytics';
+import { filterOccurrences, installmentTotals, monthTotals, occurrences } from './analytics';
 
 const expense: Expense = {
   id: '1', userId: 'u', data: Timestamp.fromDate(new Date(2025, 0, 31)), valorTotal: 100,
@@ -19,5 +19,18 @@ describe('parcelas e filtros', () => {
     const items = filterOccurrences(occurrences([expense]), { start: '2025-02-01', end: '2025-02-28', category: 'Lazer', store: 'CINE' });
     expect(items).toHaveLength(1);
     expect(monthTotals(items, new Date(2025, 2, 1), 2).map((m) => m.total)).toEqual([33.33, 0]);
+  });
+  it('estima parcelas anteriores e futuras a partir da parcela de referência', () => {
+    const imported: Expense = { ...expense, data: Timestamp.fromDate(new Date(2025, 11, 2)), origem: 'nubank', parcelaReferencia: 2, parcelas: 6, valorTotal: 345.48, valorParcela: 57.58 };
+    const items = occurrences([imported]);
+    expect(items.map((item) => item.date.getMonth())).toEqual([10, 11, 0, 1, 2, 3]);
+    expect(items.map((item) => item.amount)).toEqual([57.58, 57.58, 57.58, 57.58, 57.58, 57.58]);
+    expect(installmentTotals(imported, new Date(2025, 11, 15))).toEqual({ paid: 57.58, due: 287.9 });
+    expect(installmentTotals(imported, new Date(2026, 4, 1))).toEqual({ paid: 345.48, due: 0 });
+  });
+  it('abate estorno e exclui pagamento das despesas', () => {
+    const negative: Expense = { ...expense, origem: 'nubank', parcelas: 1, valorTotal: 98, valorParcela: 98, tipoLancamento: 'estorno' };
+    expect(occurrences([negative])[0].amount).toBe(-98);
+    expect(occurrences([{ ...negative, tipoLancamento: 'pagamento' }])).toEqual([]);
   });
 });

@@ -65,6 +65,21 @@ describe('primeiro administrador', () => {
       });
       await assertFails(setDoc(doc(userDb('admin'), 'users', 'alice', 'salarios', '2025-03'), { valorCentavos: 100, createdAt: serverTimestamp(), updatedAt: serverTimestamp() }));
     });
+    it('valida metadados Nubank e impede acesso de outro usuário', async () => {
+      const alice = userDb('alice');
+      const gasto = { userId: 'alice', data: new Date('2025-01-10T12:00:00Z'), nomeLoja: 'Loja',
+        valorTotal: 60, parcelas: 3, valorParcela: 20, categoria: 'Outros', descricao: '',
+        origem: 'nubank', parcelaReferencia: 2, createdAt: serverTimestamp(), updatedAt: serverTimestamp() };
+      await assertSucceeds(setDoc(doc(alice, 'gastos', 'parcela'), gasto));
+      await assertFails(getDoc(doc(userDb('bob'), 'gastos', 'parcela')));
+      await assertFails(setDoc(doc(alice, 'gastos', 'invalid'), { ...gasto, parcelaReferencia: 4 }));
+      await assertFails(setDoc(doc(alice, 'gastos', 'invalid2'), { ...gasto, tipoLancamento: 'estorno' }));
+      const negativo = { ...gasto, parcelas: 1, valorTotal: 20, valorParcela: 20, tipoLancamento: 'estorno' };
+      const { parcelaReferencia: _reference, ...semParcela } = negativo;
+      await assertSucceeds(setDoc(doc(alice, 'gastos', 'estorno'), semParcela));
+      await assertSucceeds(updateDoc(doc(alice, 'gastos', 'estorno'), { tipoLancamento: 'pagamento', updatedAt: serverTimestamp() }));
+      await assertFails(updateDoc(doc(alice, 'gastos', 'estorno'), { tipoLancamento: 'outro', updatedAt: serverTimestamp() }));
+    });
   });
   it('impede criar um marcador isolado ou em nome de outro usuário', async () => {
     const database = userDb('mallory');
